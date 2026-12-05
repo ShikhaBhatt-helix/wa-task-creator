@@ -83,7 +83,7 @@ export async function processMessage(input: {
 }): Promise<ParsedMessage> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const now = input.now ?? new Date();
 
   const parts: Record<string, unknown>[] = [{ text: buildPrompt(describeNow(input.tz, now), !!input.audio) }];
@@ -100,7 +100,9 @@ export async function processMessage(input: {
     });
   }
 
-  const thinkingBudget = Number(process.env.GEMINI_THINKING_BUDGET ?? 0);
+  // Newer models manage thinking themselves; only send a budget if one is set explicitly.
+  const budgetEnv = process.env.GEMINI_THINKING_BUDGET?.trim();
+  const thinkingConfig = budgetEnv ? { thinkingBudget: Number(budgetEnv) } : undefined;
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -112,7 +114,7 @@ export async function processMessage(input: {
           temperature: 0.1,
           responseMimeType: "application/json",
           responseSchema: SCHEMA,
-          thinkingConfig: { thinkingBudget },
+          ...(thinkingConfig ? { thinkingConfig } : {}),
         },
       }),
     }
@@ -121,7 +123,16 @@ export async function processMessage(input: {
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     console.error("Gemini error", res.status, body.slice(0, 500));
-    throw new UserFacingError("The AI service is busy. Please try again in a minute.");
+    let detail = "";
+    try {
+      detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? "";
+    } catch {
+      detail = body;
+    }
+    if (res.status === 429 || res.status === 503) {
+      throw new UserFacingError("The AI service is busy. Please try again in a minute.");
+    }
+    throw new UserFacingError(`The AI service returned an error (${res.status}): ${detail.slice(0, 200)}`);
   }
 
   const json = (await res.json()) as {
