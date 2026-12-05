@@ -6,9 +6,16 @@ let client: SupabaseClient | null = null;
 
 export function db(): SupabaseClient {
   if (client) return client;
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set");
+  const rawUrl = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!rawUrl || !key) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set");
+  // Keep only the base address, so a pasted /rest/v1 or dashboard path does not break requests.
+  let url = rawUrl;
+  try {
+    url = new URL(rawUrl).origin;
+  } catch {
+    throw new Error("SUPABASE_URL is not a valid URL");
+  }
   client = createClient(url, key, { auth: { persistSession: false } });
   return client;
 }
