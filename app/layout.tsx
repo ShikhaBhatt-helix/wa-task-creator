@@ -2,11 +2,11 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "WhatsApp Message to Task",
+  title: "Don't Forget",
   description: "Share a WhatsApp message or voice note and get a task with a reminder.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon-192.png", apple: "/icon-192.png" },
-  appleWebApp: { capable: true, title: "Msg to Task", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Don't Forget", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
