@@ -11,6 +11,7 @@ export default function SettingsPage() {
   const [tz, setTz] = useState("");
   const [saved, setSaved] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
 
   useEffect(() => {
     api<{ settings: Settings; tz: string }>("/api/settings").then((r) => {
@@ -30,7 +31,9 @@ export default function SettingsPage() {
 
   async function turnOn() {
     setPushMsg(null);
+    setPushBusy(true);
     const r = await enablePush();
+    setPushBusy(false);
     setPushMsg(r.ok ? "Reminders are on. A test notification is on its way." : r.reason);
   }
 
@@ -68,7 +71,9 @@ export default function SettingsPage() {
       <div className="card stack">
         <h2>Notifications</h2>
         <p className="muted">Reminders arrive as notifications, even when the app is closed.</p>
-        <button className="primary" onClick={turnOn}>Turn on reminders</button>
+        <button className="primary" onClick={turnOn} disabled={pushBusy}>
+          {pushBusy ? "Turning on…" : "Turn on reminders"}
+        </button>
         {pushMsg && <p className="small">{pushMsg}</p>}
       </div>
 
