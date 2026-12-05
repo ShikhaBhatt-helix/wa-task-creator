@@ -10,6 +10,8 @@ export async function getDevice(req: Request): Promise<{ device: Device } | { er
     return { device: await ensureDevice(r.id) };
   } catch (e) {
     console.error("ensureDevice failed", e);
-    return { error: NextResponse.json({ error: "Database unavailable" }, { status: 500 }) };
+    const reason = e instanceof Error ? e.message : (e as { message?: string })?.message ?? String(e);
+    const hint = (e as { code?: string })?.code ? ` [${(e as { code?: string }).code}]` : "";
+    return { error: NextResponse.json({ error: `Database unavailable: ${reason}${hint}`.slice(0, 300) }, { status: 500 }) };
   }
 }
