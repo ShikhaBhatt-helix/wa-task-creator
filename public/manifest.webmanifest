@@ -1,6 +1,6 @@
 {
-  "name": "WhatsApp Message to Task",
-  "short_name": "Msg to Task",
+  "name": "Don't Forget",
+  "short_name": "Don't Forget",
   "description": "Share a WhatsApp message or voice note and get a task with a reminder.",
   "id": "/",
   "start_url": "/",
