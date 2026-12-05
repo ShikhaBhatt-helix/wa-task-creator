@@ -39,6 +39,7 @@ function Home() {
   const [busy, setBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const urlError = params.get("error");
 
@@ -90,9 +91,14 @@ function Home() {
 
   async function turnOnReminders() {
     setPushMsg(null);
+    setPushBusy(true);
     const r = await enablePush();
-    if (r.ok) load();
-    else setPushMsg(r.reason);
+    setPushBusy(false);
+    if (r.ok) {
+      // Hide the prompt right away; the refresh below confirms it.
+      setData((d) => (d ? { ...d, push_enabled: true } : d));
+      load();
+    } else setPushMsg(r.reason);
   }
 
   const groups = useMemo(() => {
@@ -132,7 +138,10 @@ function Home() {
     <>
       <div className="topbar">
         <div>
-          <div className="eyebrow">{data ? formatDateLabel(data.today) : " "}</div>
+          <div className="eyebrow">
+            <b>{"Don't Forget"}</b>
+            {data ? ` · ${formatDateLabel(data.today)}` : ""}
+          </div>
           <h1>Your tasks</h1>
         </div>
         <Link href="/settings" className="iconbtn" aria-label="Settings">⚙</Link>
@@ -152,7 +161,9 @@ function Home() {
         <div className="card soft">
           <b>Get reminded on time</b>
           <p className="muted">Turn on notifications so reminders reach you even when the app is closed.</p>
-          <button className="primary" onClick={turnOnReminders}>Turn on reminders</button>
+          <button className="primary" onClick={turnOnReminders} disabled={pushBusy}>
+            {pushBusy ? "Turning on…" : "Turn on reminders"}
+          </button>
           {pushMsg && <p className="small" style={{ color: "var(--danger)" }}>{pushMsg}</p>}
         </div>
       )}
@@ -172,12 +183,14 @@ function Home() {
         <div className="empty">
           <h2>Nothing here yet</h2>
           <p>
-            In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>Msg to Task</b>.
+            In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
           </p>
           <p>On iPhone, use the + button to paste a message instead.</p>
           {!data.push_enabled && (
             <p style={{ marginTop: 18 }}>
-              <button className="primary" onClick={turnOnReminders}>Turn on reminders</button>
+              <button className="primary" onClick={turnOnReminders} disabled={pushBusy}>
+                {pushBusy ? "Turning on…" : "Turn on reminders"}
+              </button>
             </p>
           )}
           {pushMsg && <p className="small" style={{ color: "var(--danger)" }}>{pushMsg}</p>}
