@@ -63,14 +63,17 @@ export type FreeTierStatus = {
   days_left: number;
 };
 
-/** Free tier: FREE_MESSAGES messages within the first FREE_DAYS days (default 10 in 14). */
+/**
+ * Free tier: FREE_MESSAGES messages (default 10). FREE_DAYS is optional: when set above 0 the free
+ * messages also expire after that many days; the default (0) means they never expire.
+ */
 export function freeTierStatus(device: Device, now: Date = new Date()): FreeTierStatus {
   const limit = Number(process.env.FREE_MESSAGES ?? 10);
-  const days = Number(process.env.FREE_DAYS ?? 14);
+  const days = Number(process.env.FREE_DAYS ?? 0);
   const ageDays = (now.getTime() - new Date(device.created_at).getTime()) / 86400000;
-  const daysLeft = Math.max(0, Math.ceil(days - ageDays));
+  const daysLeft = days > 0 ? Math.max(0, Math.ceil(days - ageDays)) : 0;
   return {
-    allowed: device.messages_used < limit && ageDays <= days,
+    allowed: device.messages_used < limit && (days <= 0 || ageDays <= days),
     used: device.messages_used,
     limit,
     days_left: daysLeft,
