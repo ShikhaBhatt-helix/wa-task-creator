@@ -117,7 +117,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
 export async function DELETE(req: Request, ctx: Ctx) {
   const auth = await getDevice(req);
-  if (!("device" in auth)) return auth.error;
+  if ("error" in auth) return auth.error;
   const { id } = await ctx.params;
   const task = await loadTask(auth.device.id, id);
   if (!task) return NextResponse.json({ ok: true });
