@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const [tasksRes, notesRes, pendingRes, remindersRes, pushRes] = await Promise.all([
     supabase
       .from("tasks")
-      .select("id, title, notes, due_date, due_time, recurrence, done, done_at, created_at")
+      .select("id, title, notes, due_date, due_time, recurrence, subtasks, date_check, done, done_at, created_at")
       .eq("device_id", deviceId)
       .order("due_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false })
