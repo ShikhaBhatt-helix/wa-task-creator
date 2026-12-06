@@ -20,6 +20,8 @@ export type ParsedTask = {
   due_time: string | null;
   recurrence: string | null;
   notes: string | null;
+    /** Small items that belong to this task, e.g. ["aata", "dal"]. */
+  items: string[];
   check: TaskCheck | null;
 };
 
@@ -38,6 +40,17 @@ function str(v: unknown, max: number): string {
 function strOrNull(v: unknown, max: number): string | null {
   const s = str(v, max);
   return s ? s : null;
+}
+/** Keeps up to 15 short, non-empty, unique item names. */
+export function cleanItems(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const x of v) {
+    const s = str(x, 80);
+    if (s && !out.some((y) => y.toLowerCase() === s.toLowerCase())) out.push(s);
+    if (out.length >= 15) break;
+  }
+  return out;
 }
 
 /**
@@ -87,6 +100,7 @@ export function normalizeParsed(raw: unknown, today: string): ParsedMessage {
       due_time,
       recurrence: strOrNull(o.recurrence, 80),
       notes: strOrNull(o.notes, 300),
+      items: cleanItems(o.items),
       check,
     });
   }
