@@ -20,7 +20,10 @@ export async function GET(req: Request, ctx: Ctx) {
   const msg = await loadMessage(auth.device.id, id);
   if (!msg) return NextResponse.json({ error: "Message not found" }, { status: 404 });
 
+  const push = await db().from("push_subscriptions").select("endpoint").eq("device_id", auth.device.id).limit(1);
+
   return NextResponse.json({
+    push_enabled: (push.data ?? []).length > 0,
     message: {
       id: msg.id,
       source: msg.source,
@@ -40,7 +43,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
 /**
  * Body:
- *  { action: "save", tasks: [{ title, due_date, due_time, reminders: {evening_before, morning, hour_before} }] }
+ *  { action: "save", tasks: [{ title, due_date, due_time, reminders: {evening_before, morning, hour_before, custom} }] }
  *  { action: "note" }      keep the message as a note
  *  { action: "discard" }   delete the message
  */
