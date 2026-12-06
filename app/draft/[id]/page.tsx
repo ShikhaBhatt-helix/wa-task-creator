@@ -10,6 +10,7 @@ type ServerTask = {
   title: string;
   due_date: string | null;
   due_time: string | null;
+    items?: string[];
   check: { message: string; options: { date: string; label: string }[] } | null;
 };
 type Draft = {
@@ -40,7 +41,10 @@ type EditTask = {
   morning: boolean;
   hour: boolean;
   custom: Custom[];
+  subtasks: string[];
   noDate?: boolean;
+  /** "Decide later": save without a date and list it under "Needs date check". */
+  later?: boolean;
 };
 
 const ASKED_KEY = "df_asked_push";
@@ -94,6 +98,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           morning: true,
           hour: false,
           custom: [],
+          subtasks: t.items ?? [],
         }))
       );
     })();
@@ -132,6 +137,8 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           title: t.title,
           due_date: t.due_date,
           due_time: t.due_time,
+          subtasks: t.subtasks.map((s) => ({ text: s, done: false })),
+          date_check: t.later && !t.due_date ? t.check?.message ?? "Date to be confirmed. Tap to pick." : null,
           reminders: {
             evening_before: t.evening && eveningOk,
             morning: t.morning && morningOk,
@@ -192,6 +199,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         morning: true,
         hour: false,
         custom: [],
+        subtasks: [],
       },
     ]);
     setAskReminder(true);
@@ -211,8 +219,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   const today = draft?.today ?? "";
   const tomorrow = today ? addDays(today, 1) : "";
   const tz = draft?.tz ?? "Asia/Kolkata";
-  const pendingChoice = useMemo(() => tasks.some((t) => t.check && t.due_date === null && !t.noDate), [tasks]);
-
+  const pendingChoice = useMemo(() => tasks.some((t) => t.check && t.due_date === null && !t.noDate && !t.later), [tasks]);
   /** True when a reminder at this local date and time is already in the past. */
   function passed(date: string, time: string): boolean {
     return zonedToUtc(date, time, tz).getTime() <= Date.now() + 30 * 1000;
@@ -233,22 +240,26 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
 
   return (
     <>
-      <div className="topbar">
+           <div className="topbar">
         <div className="row">
-          <Link href="/" className="iconbtn" aria-label="Back">←</Link>
-          <h1 style={{ fontSize: "1.3rem" }}>Review</h1>
+          <Link href="/" className="iconbtn" aria-label="Close">✕</Link>
+          <h1 style={{ fontSize: "1.3rem" }}>{"Don't Forget"}</h1>
         </div>
       </div>
 
-      <div className="card">
-        <div className="eyebrow">{draft.message.source === "audio" ? "Voice note" : "Message"}</div>
-        <p style={{ fontWeight: 600, fontSize: "1.05rem", margin: "4px 0 6px" }}>{draft.message.summary || "Message"}</p>
-        {source && (
-          <details>
-            <summary>{draft.message.source === "audio" ? "Show what was said" : "Show original message"}</summary>
-            <p className="quote">{source}</p>
-          </details>
-        )}
+      <div className="voice-card">
+        <div className="voice-head">
+          {draft.message.source === "audio" && (
+            <span className="wave" aria-hidden="true">
+              {[8, 14, 20, 12, 18, 9, 15, 7, 12].map((h, i) => (
+                <i key={i} style={{ height: h }} />
+              ))}
+            </span>
+          )}
+          <span>{draft.message.source === "audio" ? "Voice note · transcript" : "Forwarded message"}</span>
+        </div>
+        {source && <p className="quote" style={{ margin: "8px 0 0" }}>{`“${source}”`}</p>}
+        {draft.message.summary && <p style={{ margin: "8px 0 0", fontWeight: 600 }}>{draft.message.summary}</p>}
       </div>
 
       {!isTask && !askReminder && (
@@ -268,7 +279,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
       {(isTask || askReminder) &&
         tasks.map((t, i) => {
           const choice = t.check;
-          const needsDate = !!choice && t.due_date === null && !t.noDate;
+          const needsDate = !!choice && t.due_date === null && !t.noDate && !t.later;
           const eveningDate = t.due_date ? addDays(t.due_date, -1) : null;
           const hourBefore =
             t.due_date && t.due_time
@@ -284,6 +295,10 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                 <span>Task</span>
                 <input type="text" className="title-input" value={t.title} onChange={(e) => update(i, { title: e.target.value })} />
               </label>
+                 <SubItems
+                items={t.subtasks}
+                onChange={(subtasks) => update(i, { subtasks })}
+              />
 
               {choice && needsDate && (
                 <div className="banner">
@@ -293,6 +308,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
                     {choice.options.map((o) => (
                       <button key={o.date} className="chip" onClick={() => update(i, { due_date: o.date })}>{o.label}</button>
                     ))}
+                     <button className="chip" onClick={() => update(i, { later: true })}>Decide later</button>
                     <button className="chip" onClick={() => update(i, { noDate: true })}>No date</button>
                   </div>
                 </div>
@@ -416,7 +432,7 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
               disabled={busy || pendingChoice || tasks.every((t) => !t.title.trim())}
               onClick={onSave}
             >
-              {busy ? "Saving…" : tasks.length > 1 ? `Save ${tasks.length} tasks` : "Save task"}
+            {busy ? "Saving…" : `Save ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} & set reminders`}
             </button>
           </div>
         </div>
@@ -449,7 +465,46 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     </>
   );
 }
-
+/** Editable list of small items (for example "aata", "dal"). */
+function SubItems(props: { items: string[]; onChange: (items: string[]) => void }) {
+  const { items, onChange } = props;
+  const [draftItem, setDraftItem] = useState("");
+  function add() {
+    const v = draftItem.trim();
+    if (!v || items.length >= 15) return;
+    onChange([...items, v.slice(0, 80)]);
+    setDraftItem("");
+  }
+  return (
+    <div>
+      {items.length > 0 && <div className="eyebrow" style={{ marginBottom: 8 }}>Sub-items</div>}
+      <div className="subs">
+        {items.map((s, idx) => (
+          <div key={idx} className="sub">
+            <span className="check" aria-hidden="true" />
+            <input type="text" value={s} onChange={(e) => onChange(items.map((x, j) => (j === idx ? e.target.value : x)))} />
+            <button type="button" className="text" aria-label="Remove item" onClick={() => onChange(items.filter((_, j) => j !== idx))}>✕</button>
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: items.length ? 8 : 0 }}>
+        <input
+          type="text"
+          value={draftItem}
+          placeholder="+ Add a sub-item"
+          onChange={(e) => setDraftItem(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        {draftItem.trim() && <button type="button" onClick={add}>Add</button>}
+      </div>
+    </div>
+  );
+}
 function RemRow(props: {
   on: boolean;
   title: string;
