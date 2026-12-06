@@ -157,17 +157,6 @@ function Home() {
         </Link>
       )}
 
-      {data && !data.push_enabled && !nothingYet && (
-        <div className="card soft">
-          <b>Get reminded on time</b>
-          <p className="muted">Turn on notifications so reminders reach you even when the app is closed.</p>
-          <button className="primary" onClick={turnOnReminders} disabled={pushBusy}>
-            {pushBusy ? "Turning on…" : "Turn on reminders"}
-          </button>
-          {pushMsg && <p className="small" style={{ color: "var(--danger)" }}>{pushMsg}</p>}
-        </div>
-      )}
-
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -181,19 +170,13 @@ function Home() {
 
       {data && groups && nothingYet && (
         <div className="empty">
-          <h2>Nothing here yet</h2>
+          <div className="empty-icon">✓</div>
+          <h2>Forward a message to get started</h2>
           <p>
             In WhatsApp, press and hold a message, tap Forward or Share, and choose <b>{"Don't Forget"}</b>.
           </p>
-          <p>On iPhone, use the + button to paste a message instead.</p>
-          {!data.push_enabled && (
-            <p style={{ marginTop: 18 }}>
-              <button className="primary" onClick={turnOnReminders} disabled={pushBusy}>
-                {pushBusy ? "Turning on…" : "Turn on reminders"}
-              </button>
-            </p>
-          )}
-          {pushMsg && <p className="small" style={{ color: "var(--danger)" }}>{pushMsg}</p>}
+          <p>On iPhone or desktop, tap <b>+ Add a message</b> and paste it instead.</p>
+          <p className="small" style={{ marginTop: 14 }}>No sign-up needed. Your first {data.free.limit} messages are free.</p>
         </div>
       )}
 
@@ -241,12 +224,25 @@ function Home() {
         </>
       )}
 
-      {data && (
-        <p className="muted small" style={{ textAlign: "center", marginTop: 28 }}>
-          {data.free.allowed
-            ? `${Math.max(0, data.free.limit - data.free.used)} of ${data.free.limit} free messages left · ${data.free.days_left} days`
-            : "Free messages used up"}
+      {data && !nothingYet && !data.push_enabled && (
+        <p className="muted small" style={{ textAlign: "center", marginTop: 20 }}>
+          🔕 Reminders are off.{" "}
+          <button className="text link" onClick={turnOnReminders} disabled={pushBusy}>
+            {pushBusy ? "Turning on…" : "Turn on"}
+          </button>
         </p>
+      )}
+      {pushMsg && <p className="small" style={{ color: "var(--danger)", textAlign: "center" }}>{pushMsg}</p>}
+
+      {data && (
+        <div className="free-pill">
+          <span>
+            {data.free.allowed
+              ? `${Math.max(0, data.free.limit - data.free.used)} of ${data.free.limit} free messages left`
+              : "Free messages used up"}
+          </span>
+          <Link href="/upgrade" className="upgrade-link">Upgrade</Link>
+        </div>
       )}
 
       {adding && (
