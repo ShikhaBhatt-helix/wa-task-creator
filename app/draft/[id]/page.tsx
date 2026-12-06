@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, fmtTime, sendJson } from "@/lib/client";
-import { addDays } from "@/lib/time";
+import { api, enablePush, fmtTime, sendJson } from "@/lib/client";
+import { addDays, formatDateLabel, relativeDayLabel, zonedToUtc } from "@/lib/time";
 
 type ServerTask = {
   title: string;
@@ -24,8 +24,12 @@ type Draft = {
     tasks: ServerTask[];
   };
   today: string;
+  tz: string;
+  push_enabled: boolean;
   settings: { morning_time: string; evening_before: boolean; evening_time: string };
 };
+
+type Custom = { date: string; time: string };
 
 type EditTask = {
   title: string;
@@ -35,8 +39,26 @@ type EditTask = {
   evening: boolean;
   morning: boolean;
   hour: boolean;
+  custom: Custom[];
   noDate?: boolean;
 };
+
+const ASKED_KEY = "df_asked_push";
+
+function wasAsked(): boolean {
+  try {
+    return localStorage.getItem(ASKED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function markAsked() {
+  try {
+    localStorage.setItem(ASKED_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
 
 export default function DraftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -46,6 +68,12 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   const [tasks, setTasks] = useState<EditTask[]>([]);
   const [busy, setBusy] = useState(false);
   const [askReminder, setAskReminder] = useState(false);
+  const [editingDue, setEditingDue] = useState<number | null>(null);
+  const [customOpen, setCustomOpen] = useState<number | null>(null);
+  const [customValue, setCustomValue] = useState("");
+  const [showPushAsk, setShowPushAsk] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFail, setPushFail] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -64,7 +92,8 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
           check: t.check,
           evening: d.settings.evening_before,
           morning: true,
-          hour: true,
+          hour: false,
+          custom: [],
         }))
       );
     })();
@@ -90,16 +119,58 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
   }
 
   async function save() {
+    setShowPushAsk(false);
     const ok = await post({
       action: "save",
-      tasks: tasks.map((t) => ({
-        title: t.title,
-        due_date: t.due_date,
-        due_time: t.due_time,
-        reminders: { evening_before: t.evening, morning: t.morning, hour_before: t.hour },
-      })),
+      tasks: tasks.map((t) => {
+        // Only send reminders the user can actually see as "on" (past ones are shown as disabled).
+        const eveningOk = !!t.due_date && !passed(addDays(t.due_date, -1), draft?.settings.evening_time ?? "18:00");
+        const morningOk = !!t.due_date && !passed(t.due_date, draft?.settings.morning_time ?? "09:00");
+        const hourOk =
+          !!t.due_date && !!t.due_time && zonedToUtc(t.due_date, t.due_time, tz).getTime() - 60 * 60 * 1000 > Date.now();
+        return {
+          title: t.title,
+          due_date: t.due_date,
+          due_time: t.due_time,
+          reminders: {
+            evening_before: t.evening && eveningOk,
+            morning: t.morning && morningOk,
+            hour_before: t.hour && hourOk,
+            custom: t.custom,
+          },
+        };
+      }),
     });
     if (ok) router.push("/");
+  }
+
+  // Reminders permission is asked here, the first time someone saves a task.
+  function onSave() {
+    if (draft && !draft.push_enabled && !wasAsked()) {
+      setPushFail(null);
+      setShowPushAsk(true);
+      return;
+    }
+    save();
+  }
+
+  async function allowReminders() {
+    setPushBusy(true);
+    setPushFail(null);
+    const r = await enablePush();
+    setPushBusy(false);
+    markAsked();
+    if (r.ok) {
+      setDraft((d) => (d ? { ...d, push_enabled: true } : d));
+      save();
+    } else {
+      setPushFail(r.reason);
+    }
+  }
+
+  function skipReminders() {
+    markAsked();
+    save();
   }
 
   async function keepNote() {
@@ -119,15 +190,33 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         check: null,
         evening: draft?.settings.evening_before ?? true,
         morning: true,
-        hour: true,
+        hour: false,
+        custom: [],
       },
     ]);
     setAskReminder(true);
   }
 
+  function addCustom(i: number) {
+    const [date, time] = customValue.split("T");
+    if (!date || !time) return;
+    const t = tasks[i];
+    if (!t.custom.some((c) => c.date === date && c.time === time.slice(0, 5))) {
+      update(i, { custom: [...t.custom, { date, time: time.slice(0, 5) }] });
+    }
+    setCustomValue("");
+    setCustomOpen(null);
+  }
+
   const today = draft?.today ?? "";
   const tomorrow = today ? addDays(today, 1) : "";
+  const tz = draft?.tz ?? "Asia/Kolkata";
   const pendingChoice = useMemo(() => tasks.some((t) => t.check && t.due_date === null && !t.noDate), [tasks]);
+
+  /** True when a reminder at this local date and time is already in the past. */
+  function passed(date: string, time: string): boolean {
+    return zonedToUtc(date, time, tz).getTime() <= Date.now() + 30 * 1000;
+  }
 
   if (error && !draft) {
     return (
@@ -138,6 +227,9 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
     );
   }
   if (!draft) return <p className="muted">Opening your message…</p>;
+
+  const eveningTime = draft.settings.evening_time;
+  const morningTime = draft.settings.morning_time;
 
   return (
     <>
@@ -177,11 +269,20 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
         tasks.map((t, i) => {
           const choice = t.check;
           const needsDate = !!choice && t.due_date === null && !t.noDate;
+          const eveningDate = t.due_date ? addDays(t.due_date, -1) : null;
+          const hourBefore =
+            t.due_date && t.due_time
+              ? new Date(zonedToUtc(t.due_date, t.due_time, tz).getTime() - 60 * 60 * 1000)
+              : null;
+          const hourLabel = hourBefore
+            ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(hourBefore)
+            : "";
+
           return (
             <div key={i} className="card stack">
               <label className="field">
                 <span>Task</span>
-                <input type="text" value={t.title} onChange={(e) => update(i, { title: e.target.value })} />
+                <input type="text" className="title-input" value={t.title} onChange={(e) => update(i, { title: e.target.value })} />
               </label>
 
               {choice && needsDate && (
@@ -199,41 +300,100 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
 
               {!needsDate && (
                 <>
-                  <div className="grid2">
-                    <label className="field">
-                      <span>Due date</span>
-                      <input type="date" value={t.due_date ?? ""} onChange={(e) => update(i, { due_date: e.target.value || null })} />
-                    </label>
-                    <label className="field">
-                      <span>Time (optional)</span>
-                      <input type="time" value={t.due_time ?? ""} onChange={(e) => update(i, { due_time: e.target.value || null })} />
-                    </label>
-                  </div>
-                  <div className="chips">
-                    <button className="chip" onClick={() => update(i, { due_date: today })}>Today</button>
-                    <button className="chip" onClick={() => update(i, { due_date: tomorrow })}>Tomorrow</button>
+                  <div className="due-card">
+                    <div className="eyebrow">Due</div>
+                    {t.due_date ? (
+                      <>
+                        <div className="due-big">{formatDateLabel(t.due_date)}</div>
+                        <div className="due-sub">
+                          {relativeDayLabel(t.due_date, today)}
+                          {t.due_time ? ` · ${fmtTime(t.due_time)}` : " · no time set"}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="due-big muted-big">No due date</div>
+                        <div className="due-sub">Pick a date to get automatic reminders.</div>
+                      </>
+                    )}
+                    <div className="chips" style={{ marginTop: 12 }}>
+                      <button className={`chip ${t.due_date === today ? "on" : ""}`} onClick={() => update(i, { due_date: today })}>Today</button>
+                      <button className={`chip ${t.due_date === tomorrow ? "on" : ""}`} onClick={() => update(i, { due_date: tomorrow })}>Tomorrow</button>
+                      <button className="chip" onClick={() => setEditingDue(editingDue === i ? null : i)}>
+                        {editingDue === i ? "Done" : "Change date or time"}
+                      </button>
+                    </div>
+                    {editingDue === i && (
+                      <div className="grid2" style={{ marginTop: 12 }}>
+                        <label className="field">
+                          <span>Date</span>
+                          <input type="date" value={t.due_date ?? ""} onChange={(e) => update(i, { due_date: e.target.value || null })} />
+                        </label>
+                        <label className="field">
+                          <span>Time (optional)</span>
+                          <input type="time" value={t.due_time ?? ""} onChange={(e) => update(i, { due_time: e.target.value || null })} />
+                        </label>
+                      </div>
+                    )}
                   </div>
 
-                  {t.due_date ? (
-                    <div>
-                      <div className="eyebrow" style={{ marginBottom: 6 }}>Remind me</div>
-                      <div className="chips">
-                        <button className={`chip ${t.evening ? "on" : ""}`} onClick={() => update(i, { evening: !t.evening })}>
-                          Evening before · {fmtTime(draft.settings.evening_time)}
-                        </button>
-                        <button className={`chip ${t.morning ? "on" : ""}`} onClick={() => update(i, { morning: !t.morning })}>
-                          Morning of · {fmtTime(draft.settings.morning_time)}
-                        </button>
-                        {t.due_time && (
-                          <button className={`chip ${t.hour ? "on" : ""}`} onClick={() => update(i, { hour: !t.hour })}>
-                            1 hour before
-                          </button>
-                        )}
-                      </div>
+                  <div>
+                    <div className="eyebrow" style={{ marginBottom: 8 }}>Remind me</div>
+                    <div className="rems">
+                      {eveningDate ? (
+                        <RemRow
+                          on={t.evening && !passed(eveningDate, eveningTime)}
+                          disabled={passed(eveningDate, eveningTime)}
+                          title="A day before"
+                          sub={`${formatDateLabel(eveningDate)}, ${fmtTime(eveningTime)}${passed(eveningDate, eveningTime) ? " · already passed" : ""}`}
+                          onToggle={() => update(i, { evening: !t.evening })}
+                        />
+                      ) : (
+                        <RemRow on={false} disabled title="A day before" sub={`${fmtTime(eveningTime)} · needs a due date`} onToggle={() => {}} />
+                      )}
+                      {t.due_date ? (
+                        <RemRow
+                          on={t.morning && !passed(t.due_date, morningTime)}
+                          disabled={passed(t.due_date, morningTime)}
+                          title="Same day"
+                          sub={`${formatDateLabel(t.due_date)}, ${fmtTime(morningTime)}${passed(t.due_date, morningTime) ? " · already passed" : ""}`}
+                          onToggle={() => update(i, { morning: !t.morning })}
+                        />
+                      ) : (
+                        <RemRow on={false} disabled title="Same day" sub={`${fmtTime(morningTime)} · needs a due date`} onToggle={() => {}} />
+                      )}
+                      {t.due_date && t.due_time && hourBefore && (
+                        <RemRow
+                          on={t.hour && hourBefore.getTime() > Date.now()}
+                          disabled={hourBefore.getTime() <= Date.now()}
+                          title="1 hour before"
+                          sub={`${formatDateLabel(t.due_date)}, ${fmtTime(hourLabel)}`}
+                          onToggle={() => update(i, { hour: !t.hour })}
+                        />
+                      )}
+                      {t.custom.map((c, ci) => (
+                        <RemRow
+                          key={`${c.date}-${c.time}`}
+                          on
+                          title="Custom reminder"
+                          sub={`${formatDateLabel(c.date)}, ${fmtTime(c.time)}`}
+                          onToggle={() => update(i, { custom: t.custom.filter((_, idx) => idx !== ci) })}
+                          removable
+                        />
+                      ))}
                     </div>
-                  ) : (
-                    <p className="muted small">Add a date to get reminders.</p>
-                  )}
+
+                    {customOpen === i ? (
+                      <div className="row" style={{ marginTop: 10 }}>
+                        <input type="datetime-local" value={customValue} onChange={(e) => setCustomValue(e.target.value)} />
+                        <button className="primary" disabled={!customValue} onClick={() => addCustom(i)}>Add</button>
+                      </div>
+                    ) : (
+                      <button className="text add-custom" onClick={() => { setCustomOpen(i); setCustomValue(""); }}>
+                        + Add a custom date and time
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
 
@@ -254,13 +414,63 @@ export default function DraftPage({ params }: { params: Promise<{ id: string }> 
               className="primary"
               style={{ flex: 2 }}
               disabled={busy || pendingChoice || tasks.every((t) => !t.title.trim())}
-              onClick={save}
+              onClick={onSave}
             >
               {busy ? "Saving…" : tasks.length > 1 ? `Save ${tasks.length} tasks` : "Save task"}
             </button>
           </div>
         </div>
       )}
+
+      {showPushAsk && (
+        <div className="sheet-backdrop" onClick={() => !pushBusy && setShowPushAsk(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-icon">🔔</div>
+            <h2 style={{ fontSize: "1.25rem" }}>Get reminded on time</h2>
+            <p className="muted">
+              Allow notifications so {"Don't Forget"} can nudge you before this task is due, even when the app is closed.
+            </p>
+            {pushFail && <p className="small" style={{ color: "var(--danger)" }}>{pushFail}</p>}
+            <div className="stack" style={{ marginTop: 14 }}>
+              {pushFail ? (
+                <button className="primary block" disabled={busy} onClick={save}>Save task anyway</button>
+              ) : (
+                <button className="primary block" disabled={pushBusy || busy} onClick={allowReminders}>
+                  {pushBusy ? "Turning on…" : "Turn on reminders"}
+                </button>
+              )}
+              {!pushFail && (
+                <button className="text block" disabled={pushBusy || busy} onClick={skipReminders}>Not now</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+function RemRow(props: {
+  on: boolean;
+  title: string;
+  sub: string;
+  onToggle: () => void;
+  disabled?: boolean;
+  removable?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rem ${props.on ? "on" : ""} ${props.disabled ? "off" : ""}`}
+      disabled={props.disabled}
+      onClick={props.onToggle}
+      aria-pressed={props.on}
+    >
+      <span className="rem-check">{props.removable ? "✕" : props.on ? "✓" : ""}</span>
+      <span className="rem-text">
+        <span className="rem-title">{props.title}</span>
+        <span className="rem-sub">{props.sub}</span>
+      </span>
+    </button>
   );
 }
