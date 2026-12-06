@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+import BottomNav from "@/components/BottomNav";
+
 export const metadata: Metadata = {
   title: "Don't Forget",
   description: "Share a WhatsApp message or voice note and get a task with a reminder.",
@@ -19,7 +21,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <main className="wrap">{children}</main>
+       <main className="wrap">{children}</main>
+<BottomNav />
       </body>
     </html>
   );
