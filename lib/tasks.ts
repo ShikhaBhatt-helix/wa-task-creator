@@ -11,18 +11,42 @@ export type TaskInput = {
   due_time?: unknown;
   notes?: unknown;
   recurrence?: unknown;
+  subtasks?: unknown;
+  date_check?: unknown;
   reminders?: ReminderChoice & { custom?: CustomReminder[] };
 };
+
+export type SubTask = { text: string; done: boolean };
+
+/** Accepts [{text, done}] or plain strings; keeps up to 15 short items. */
+export function cleanSubtasks(v: unknown): SubTask[] {
+  if (!Array.isArray(v)) return [];
+  const out: SubTask[] = [];
+  for (const x of v) {
+    const text =
+      typeof x === "string" ? x : x && typeof x === "object" && typeof (x as SubTask).text === "string" ? (x as SubTask).text : "";
+    const t = text.trim().slice(0, 80);
+    if (!t) continue;
+    out.push({ text: t, done: typeof x === "object" && x !== null && (x as SubTask).done === true });
+    if (out.length >= 15) break;
+  }
+  return out;
+}
 
 export function cleanTaskInput(t: TaskInput) {
   const title = typeof t.title === "string" ? t.title.trim().slice(0, 200) : "";
   if (!title) return null;
+  const due_date = isValidDateStr(t.due_date) ? t.due_date : null;
   return {
     title,
-    due_date: isValidDateStr(t.due_date) ? t.due_date : null,
+    due_date,
     due_time: isValidTimeStr(t.due_time) ? t.due_time : null,
     notes: typeof t.notes === "string" && t.notes.trim() ? t.notes.trim().slice(0, 300) : null,
     recurrence: typeof t.recurrence === "string" && t.recurrence.trim() ? t.recurrence.trim().slice(0, 80) : null,
+    subtasks: cleanSubtasks(t.subtasks),
+    // A date note only makes sense while the task still has no date.
+    date_check:
+      !due_date && typeof t.date_check === "string" && t.date_check.trim() ? t.date_check.trim().slice(0, 200) : null,
   };
 }
 
