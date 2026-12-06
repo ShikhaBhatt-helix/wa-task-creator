@@ -1,6 +1,9 @@
 import { db, type Device } from "./db.ts";
 import { buildReminders, type ReminderChoice } from "./reminders.ts";
-import { isValidDateStr, isValidTimeStr } from "./time.ts";
+import { isValidDateStr, isValidTimeStr, zonedToUtc } from "./time.ts";
+
+/** A reminder the user picked by hand: a local date and time on their phone. */
+export type CustomReminder = { date?: unknown; time?: unknown };
 
 export type TaskInput = {
   title?: unknown;
@@ -8,7 +11,7 @@ export type TaskInput = {
   due_time?: unknown;
   notes?: unknown;
   recurrence?: unknown;
-  reminders?: ReminderChoice;
+  reminders?: ReminderChoice & { custom?: CustomReminder[] };
 };
 
 export function cleanTaskInput(t: TaskInput) {
@@ -24,10 +27,30 @@ export function cleanTaskInput(t: TaskInput) {
 }
 
 /** Replaces a task's unsent reminders with freshly built defaults. */
-export async function rebuildReminders(device: Device, taskId: string, due_date: string | null, due_time: string | null, choice?: ReminderChoice) {
+export async function rebuildReminders(
+  device: Device,
+  taskId: string,
+  due_date: string | null,
+  due_time: string | null,
+  choice?: ReminderChoice & { custom?: CustomReminder[] }
+) {
   const supabase = db();
   await supabase.from("reminders").delete().eq("task_id", taskId).eq("sent", false);
   const times = buildReminders({ due_date, due_time, tz: device.tz, settings: device.settings, choice });
+
+  // Custom reminders picked by hand (future times only, no duplicates, at most 5).
+  const now = Date.now();
+  for (const c of (choice?.custom ?? []).slice(0, 5)) {
+    const d = c?.date;
+    const tm = c?.time;
+    if (!isValidDateStr(d) || !isValidTimeStr(tm)) continue;
+    const at = zonedToUtc(d, tm, device.tz);
+    if (at.getTime() <= now + 30 * 1000) continue;
+    if (times.some((t) => Math.abs(t.getTime() - at.getTime()) < 60 * 1000)) continue;
+    times.push(at);
+  }
+  times.sort((a, b) => a.getTime() - b.getTime());
+
   if (times.length) {
     const { error } = await supabase
       .from("reminders")
