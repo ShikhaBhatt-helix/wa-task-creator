@@ -22,6 +22,11 @@ const SCHEMA = {
           stated_weekday: { type: "STRING", nullable: true, description: "English weekday name if the message names one" },
           recurrence: { type: "STRING", nullable: true },
           notes: { type: "STRING", nullable: true },
+          items: {
+            type: "ARRAY",
+            items: { type: "STRING" },
+            description: "Separate small things to buy or do for this task, e.g. [\"aata\", \"dal\"]. Empty when there is no list.",
+          },
         },
         required: ["title"],
       },
@@ -39,7 +44,7 @@ Current date and time: ${now}. Use it to resolve every relative date.
 
 Rules:
 - summary: one or two short lines, in the language of the message (Hinglish stays in Roman letters).
-- Create one task for each separate action. If several small items share one deadline (for example groceries "aata, dal"), make ONE task and list the items in the title.
+- Create one task for each separate action. If several small items share one deadline (for example groceries "aata, dal"), make ONE task with a short title (for example "Buy aata and dal") and put each item in items as a separate entry ("aata", "dal"). Use items only for real lists of things to buy or do; otherwise leave it empty.
 - Notices with a date or time (society water cut, meeting, maid on leave, bill due) become one task describing the event, with its date and start time.
 - Chit-chat, greetings, forwards with nothing to do or remember: return an empty tasks array.
 - title: short, imperative, in the message's language. Keep names, amounts and quantities unchanged.
