@@ -27,7 +27,7 @@ export default function WelcomePage() {
         <div className="logo" aria-hidden="true">⏰</div>
         <h1>{"Don't Forget"}</h1>
         <p className="muted" style={{ fontSize: "1rem", marginTop: 8 }}>
-          Turn messages and voice notes in English, हिन्दी or Hinglish into tasks with due dates and reminders.
+          Turn messages and voice notes in English or Hindi into tasks with due dates and reminders.
         </p>
 
         <div className="card" style={{ marginTop: 22 }}>
