@@ -49,7 +49,7 @@ export default function WelcomePage() {
             <span className="dot" aria-hidden="true">🔔</span>
             <span>
               <b>Reminders on your schedule</b>
-              <span className="muted">Pick when to be nudged. On iPhone, add the app to your Home Screen first (iOS 16.4 or later).</span>
+              <span className="muted">Pick when to be nudged.</span>
             </span>
           </div>
         </div>
